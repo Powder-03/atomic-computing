@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { boardsApi } from './api/client';
+import { boardsApi, cardsApi, listsApi } from './api/client';
 import AuthModal from './components/AuthModal';
 import BoardHeader from './components/BoardHeader';
 import BoardSelector from './components/BoardSelector';
+import KanbanBoard from './components/KanbanBoard';
 import Navbar from './components/Navbar';
 import { AuthProvider } from './context/AuthContext';
 import { useAuth } from './context/useAuth';
@@ -51,25 +52,22 @@ function AppContent() {
     [showError],
   );
 
-  const loadBoards = useCallback(
-    async (preferredBoardId = null) => {
-      const list = await boardsApi.list();
-      setBoards(list);
-      if (list.length === 0) {
-        setSelectedBoardId(null);
-        setActiveBoard(null);
-        return;
-      }
-      const targetId =
-        preferredBoardId && list.some((b) => b.id === preferredBoardId)
-          ? preferredBoardId
-          : list[0].id;
-      setSelectedBoardId(targetId);
-      const detail = await boardsApi.get(targetId);
-      setActiveBoard(detail);
-    },
-    [],
-  );
+  const loadBoards = useCallback(async (preferredBoardId = null) => {
+    const list = await boardsApi.list();
+    setBoards(list);
+    if (list.length === 0) {
+      setSelectedBoardId(null);
+      setActiveBoard(null);
+      return;
+    }
+    const targetId =
+      preferredBoardId && list.some((b) => b.id === preferredBoardId)
+        ? preferredBoardId
+        : list[0].id;
+    setSelectedBoardId(targetId);
+    const detail = await boardsApi.get(targetId);
+    setActiveBoard(detail);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -152,6 +150,115 @@ function AppContent() {
     }
   }
 
+  async function handleCreateList(title) {
+    if (!activeBoard) return;
+    try {
+      const created = await listsApi.create(activeBoard.id, title);
+      setActiveBoard((prev) => (prev ? { ...prev, lists: [...prev.lists, created] } : prev));
+    } catch (err) {
+      showError(err.message || 'Failed to create list');
+      throw err;
+    }
+  }
+
+  async function handleRenameList(listId, title) {
+    try {
+      await listsApi.rename(listId, title);
+      setActiveBoard((prev) =>
+        prev
+          ? {
+              ...prev,
+              lists: prev.lists.map((lst) => (lst.id === listId ? { ...lst, title } : lst)),
+            }
+          : prev,
+      );
+    } catch (err) {
+      showError(err.message || 'Failed to rename list');
+      throw err;
+    }
+  }
+
+  async function handleDeleteList(listId) {
+    if (!activeBoard) return;
+    try {
+      await listsApi.remove(listId);
+      await loadBoardDetail(activeBoard.id);
+    } catch (err) {
+      showError(err.message || 'Failed to delete list');
+    }
+  }
+
+  async function handleMoveList(listId, sourceIndex, destIndex) {
+    if (!activeBoard) return;
+    setActiveBoard((prev) => {
+      if (!prev) return prev;
+      const nextLists = [...prev.lists];
+      const [moved] = nextLists.splice(sourceIndex, 1);
+      nextLists.splice(destIndex, 0, moved);
+      return {
+        ...prev,
+        lists: nextLists.map((lst, idx) => ({ ...lst, position: idx })),
+      };
+    });
+
+    try {
+      await listsApi.move(listId, destIndex);
+    } catch (err) {
+      showError(err.message || 'Failed to move list');
+      await loadBoardDetail(activeBoard.id);
+    }
+  }
+
+  async function handleCreateCard(listId, title) {
+    try {
+      const created = await cardsApi.create(listId, { title, description: '' });
+      setActiveBoard((prev) =>
+        prev
+          ? {
+              ...prev,
+              lists: prev.lists.map((lst) =>
+                lst.id === listId ? { ...lst, cards: [...lst.cards, created] } : lst,
+              ),
+            }
+          : prev,
+      );
+    } catch (err) {
+      showError(err.message || 'Failed to add card');
+      throw err;
+    }
+  }
+
+  async function handleMoveCard(cardId, sourceListId, targetListId, sourceIndex, destIndex) {
+    if (!activeBoard) return;
+    setActiveBoard((prev) => {
+      if (!prev) return prev;
+      const nextLists = prev.lists.map((lst) => ({ ...lst, cards: [...lst.cards] }));
+      const sourceList = nextLists.find((l) => l.id === sourceListId);
+      const targetList = nextLists.find((l) => l.id === targetListId);
+      if (!sourceList || !targetList) return prev;
+
+      const [movedCard] = sourceList.cards.splice(sourceIndex, 1);
+      if (!movedCard) return prev;
+
+      const updatedCard = { ...movedCard, list_id: targetListId };
+      targetList.cards.splice(destIndex, 0, updatedCard);
+
+      sourceList.cards = sourceList.cards.map((c, idx) => ({ ...c, position: idx }));
+      if (sourceListId !== targetListId) {
+        targetList.cards = targetList.cards.map((c, idx) => ({ ...c, position: idx }));
+      }
+
+      return { ...prev, lists: nextLists };
+    });
+
+    try {
+      await cardsApi.move(cardId, targetListId, destIndex);
+    } catch (err) {
+      showError(err.message || 'Failed to move card');
+      await loadBoardDetail(activeBoard.id);
+    }
+  }
+
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center text-slate-500">
@@ -208,9 +315,16 @@ function AppContent() {
             </p>
           </div>
         ) : (
-          <div className="max-w-[1600px] mx-auto text-sm text-slate-500">
-            Board &ldquo;{displayedBoard.title}&rdquo; loaded ({displayedBoard.lists.length} lists).
-          </div>
+          <KanbanBoard
+            board={displayedBoard}
+            onCreateList={handleCreateList}
+            onRenameList={handleRenameList}
+            onDeleteList={handleDeleteList}
+            onMoveList={handleMoveList}
+            onCreateCard={handleCreateCard}
+            onMoveCard={handleMoveCard}
+            onSelectCard={() => {}}
+          />
         )}
       </main>
 
