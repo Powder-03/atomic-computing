@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db
 from app.models import User
 from app.schemas import (
+    AISummaryOut,
     BoardCreate,
     BoardDetailOut,
     BoardRenameOut,
@@ -13,6 +14,7 @@ from app.schemas import (
     MemberOut,
     MemberRoleUpdate,
 )
+from app.services.ai_service import generate_board_summary, get_cached_summary
 from app.services.board_service import (
     add_board_member,
     create_board,
@@ -120,3 +122,23 @@ def delete_member(
 ) -> None:
     """Remove a member from a board (owner only)."""
     remove_board_member(db, board_id, current_user.id, user_id)
+
+
+@router.get("/{board_id}/summary", response_model=AISummaryOut)
+def get_summary(
+    board_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AISummaryOut:
+    """Return the cached AI summary for a board (owner/member/viewer)."""
+    return get_cached_summary(db, board_id, current_user.id)
+
+
+@router.post("/{board_id}/summary", response_model=AISummaryOut)
+def post_summary(
+    board_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AISummaryOut:
+    """Generate and persist a fresh AI summary for a board (owner/member only)."""
+    return generate_board_summary(db, board_id, current_user.id)
