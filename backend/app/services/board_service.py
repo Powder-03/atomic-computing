@@ -15,17 +15,8 @@ from app.schemas import (
     MemberOut,
     MemberRoleUpdate,
 )
+from app.services.common import require_non_blank
 from app.services.permission_service import ALL_ROLES, OWNER_ROLES, verify_board_role
-
-
-def _require_non_blank(value: str, field_name: str) -> str:
-    cleaned = value.strip()
-    if not cleaned:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=f"{field_name} cannot be blank",
-        )
-    return cleaned
 
 
 def list_user_boards(db: Session, user_id: int) -> list[BoardSummaryItemOut]:
@@ -49,7 +40,7 @@ def list_user_boards(db: Session, user_id: int) -> list[BoardSummaryItemOut]:
 
 def create_board(db: Session, user_id: int, payload: BoardCreate) -> BoardSummaryItemOut:
     """Create a new board and assign the creator as its owner."""
-    title = _require_non_blank(payload.title, "Board title")
+    title = require_non_blank(payload.title, "Board title")
     board = Board(title=title)
     db.add(board)
     db.flush()
@@ -91,7 +82,7 @@ def get_board_detail(db: Session, board_id: int, user_id: int) -> BoardDetailOut
 def rename_board(db: Session, board_id: int, user_id: int, payload: BoardUpdate) -> BoardRenameOut:
     """Rename a board (owner only)."""
     board, _ = verify_board_role(db, board_id, user_id, OWNER_ROLES)
-    board.title = _require_non_blank(payload.title, "Board title")
+    board.title = require_non_blank(payload.title, "Board title")
     db.commit()
     db.refresh(board)
     return BoardRenameOut.model_validate(board)

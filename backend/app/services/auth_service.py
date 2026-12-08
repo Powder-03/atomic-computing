@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.security import create_access_token, hash_password, normalize_email, verify_password
 from app.models import User
 from app.schemas import AuthResponse, LoginRequest, RegisterRequest, UserOut
+from app.services.common import require_non_blank
 
 
 def _build_auth_response(user: User) -> AuthResponse:
@@ -18,12 +19,7 @@ def _build_auth_response(user: User) -> AuthResponse:
 def register_user(db: Session, payload: RegisterRequest) -> AuthResponse:
     """Register a new user with a normalized email and return a JWT response."""
     email = normalize_email(payload.email)
-    name = payload.name.strip()
-    if not name:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Name cannot be blank",
-        )
+    name = require_non_blank(payload.name, "Name")
 
     existing = db.scalar(select(User).where(User.email == email))
     if existing is not None:
