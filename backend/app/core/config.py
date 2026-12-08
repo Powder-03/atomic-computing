@@ -6,7 +6,7 @@ class Settings(BaseSettings):
 
     app_name: str = "FlowBoard API"
     database_url: str = "sqlite:///./trello.db"
-    secret_key: str = "dev-insecure-secret-change-me"
+    secret_key: str = "dev-insecure-secret-key-change-in-production"
     access_token_expire_minutes: int = 60 * 24  # 24 hours
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
