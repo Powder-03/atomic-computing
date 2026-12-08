@@ -3,8 +3,11 @@ import { boardsApi, cardsApi, listsApi } from './api/client';
 import AuthModal from './components/AuthModal';
 import BoardHeader from './components/BoardHeader';
 import BoardSelector from './components/BoardSelector';
+import CardModal from './components/CardModal';
 import KanbanBoard from './components/KanbanBoard';
+import MembersModal from './components/MembersModal';
 import Navbar from './components/Navbar';
+import SummaryModal from './components/SummaryModal';
 import { AuthProvider } from './context/AuthContext';
 import { useAuth } from './context/useAuth';
 
@@ -15,6 +18,9 @@ function AppContent() {
   const [selectedBoardId, setSelectedBoardId] = useState(null);
   const [activeBoard, setActiveBoard] = useState(null);
   const [boardLoading, setBoardLoading] = useState(false);
+  const [selectedCard, setSelectedCard] = useState(null);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
   const [toast, setToast] = useState(null);
   const selectedBoardIdRef = useRef(null);
 
@@ -78,6 +84,9 @@ function AppContent() {
         setBoards([]);
         setSelectedBoardId(null);
         setActiveBoard(null);
+        setSelectedCard(null);
+        setSummaryOpen(false);
+        setMembersOpen(false);
         return;
       }
       try {
@@ -97,6 +106,9 @@ function AppContent() {
         const detail = await boardsApi.get(targetId);
         if (active) {
           setActiveBoard(detail);
+          setSelectedCard(null);
+          setSummaryOpen(false);
+          setMembersOpen(false);
         }
       } catch (err) {
         if (active) {
@@ -228,6 +240,37 @@ function AppContent() {
     }
   }
 
+  async function handleSaveCard(cardId, payload) {
+    try {
+      const updated = await cardsApi.update(cardId, payload);
+      setActiveBoard((prev) =>
+        prev
+          ? {
+              ...prev,
+              lists: prev.lists.map((lst) => ({
+                ...lst,
+                cards: lst.cards.map((c) => (c.id === cardId ? updated : c)),
+              })),
+            }
+          : prev,
+      );
+    } catch (err) {
+      showError(err.message || 'Failed to update card');
+      throw err;
+    }
+  }
+
+  async function handleDeleteCard(cardId) {
+    if (!activeBoard) return;
+    try {
+      await cardsApi.remove(cardId);
+      await loadBoardDetail(activeBoard.id);
+    } catch (err) {
+      showError(err.message || 'Failed to delete card');
+      throw err;
+    }
+  }
+
   async function handleMoveCard(cardId, sourceListId, targetListId, sourceIndex, destIndex) {
     if (!activeBoard) return;
     setActiveBoard((prev) => {
@@ -268,6 +311,7 @@ function AppContent() {
   }
 
   const displayedBoard = user ? activeBoard : null;
+  const canEdit = displayedBoard ? displayedBoard.role !== 'viewer' : false;
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-100">
@@ -293,8 +337,8 @@ function AppContent() {
           board={displayedBoard}
           onRenameBoard={handleRenameBoard}
           onDeleteBoard={handleDeleteBoard}
-          onOpenSummary={() => {}}
-          onOpenMembers={() => {}}
+          onOpenSummary={() => setSummaryOpen(true)}
+          onOpenMembers={() => setMembersOpen(true)}
         />
       )}
 
@@ -323,7 +367,7 @@ function AppContent() {
             onMoveList={handleMoveList}
             onCreateCard={handleCreateCard}
             onMoveCard={handleMoveCard}
-            onSelectCard={() => {}}
+            onSelectCard={setSelectedCard}
           />
         )}
       </main>
@@ -333,6 +377,34 @@ function AppContent() {
         allowClose={Boolean(user)}
         onClose={() => setAuthModalOpen(false)}
       />
+
+      {selectedCard && (
+        <CardModal
+          key={selectedCard.id}
+          card={selectedCard}
+          canEdit={canEdit}
+          onClose={() => setSelectedCard(null)}
+          onSave={handleSaveCard}
+          onDelete={handleDeleteCard}
+        />
+      )}
+
+      {summaryOpen && displayedBoard && (
+        <SummaryModal
+          boardId={displayedBoard.id}
+          boardTitle={displayedBoard.title}
+          canGenerate={canEdit}
+          onClose={() => setSummaryOpen(false)}
+        />
+      )}
+
+      {membersOpen && displayedBoard && (
+        <MembersModal
+          boardId={displayedBoard.id}
+          isOwner={displayedBoard.role === 'owner'}
+          onClose={() => setMembersOpen(false)}
+        />
+      )}
     </div>
   );
 }
